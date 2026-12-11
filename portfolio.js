@@ -10,6 +10,7 @@ const root = document.querySelector("#portfolio-content");
 const message = document.querySelector("#portfolio-message");
 const roleLink = document.querySelector("#portfolio-role-link");
 const leaveDialog = document.querySelector("#portfolio-leave-dialog");
+const evaluationNotice = document.querySelector("#portfolio-evaluation-notice");
 const date = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" });
 const tabs = { teacher: "작품 평가", homeroom: "성실도", admin: "운영·결과" };
 let overview;
@@ -120,24 +121,26 @@ function cardList() {
   const open = overview.status === "open";
   const hasSubmitted = done.length || nominated;
   const nominee = cards.find(card => card.id === nomineeId);
+  const showCards = view !== "complete";
   return `<section class="portfolio-panel">
     <div class="portfolio-split">
-      <div><h2 tabindex="-1">평가할 전시자</h2>
-        <p class="portfolio-progress">${selfName ? `${escapeHtml(selfName)} · ` : ""}평가 완료 ${done.length}명 / 대상 ${cards.length}명</p>
+      <div><h2 tabindex="-1">${selfName ? `${escapeHtml(selfName)} 학생이 평가할 작업` : "평가할 작업"}</h2>
+        <p class="portfolio-progress">평가 완료 ${done.length}명 / 대상 ${cards.length}명</p>
       </div>
       ${selfName && !hasSubmitted ? `<button class="admin-secondary" type="button" data-view="changeName">이름 다시 확인</button>` : ""}
+      ${!showCards ? `<a class="portfolio-link" href="${escapeHtml(linkFor(false))}" data-view="list">작품 목록</a>` : ""}
     </div>
     ${!open ? `<p class="portfolio-empty">${portfolioStates[overview.status]} · 현재 평가를 제출할 수 없습니다.</p>` : ""}
     ${overview.status === "scheduled" ? `<button class="admin-secondary" type="button" data-view="refresh">상태 새로고침</button>` : ""}
-    ${!cards.length ? `<p class="portfolio-empty">평가할 전시자가 없습니다.</p>` : ""}
-    <div class="portfolio-grid">${cards.map(card => `<article class="portfolio-card">
+    ${!cards.length ? `<p class="portfolio-empty">평가할 작업이 없습니다.</p>` : ""}
+    ${showCards ? `<div class="portfolio-grid">${cards.map(card => `<article class="portfolio-card">
       ${imageTag(card)}
       <h3>${displayName(card)}</h3>
       <strong class="portfolio-card-title">${escapeHtml(card.title)}</strong>
       <p>${escapeHtml(card.description)}</p>
       <button class="admin-secondary" type="button" data-view="evaluate" data-card="${escapeHtml(card.id)}"
         ${!open || completed.has(card.id) ? "disabled" : ""}>${completed.has(card.id) ? "평가 완료" : open ? "평가하기" : overview.status === "scheduled" ? "시작 전" : "제출 종료"}</button>
-    </article>`).join("")}</div>
+    </article>`).join("")}</div>` : ""}
   </section>
   ${selfName ? `<section class="portfolio-panel portfolio-split"><div><h2>성실도 추천</h2>
     <p class="portfolio-small">${nominee ? `추천한 학생 ${open
@@ -155,16 +158,17 @@ function cardList() {
 function evaluationForm() {
   const card = participation.cards.find(item => item.id === selected);
   if (!card) return cardList();
-  return `<section class="portfolio-panel" data-update-lock>
-    <button class="portfolio-link" type="button" data-view="list">전시자 목록</button>
+  const submitted = participation.done.includes(card.id);
+  return `<section class="portfolio-panel" ${submitted ? "" : "data-update-lock"}>
+    <a class="portfolio-link" href="${escapeHtml(linkFor(staffMode))}" data-view="list">작품 목록</a>
     <div class="portfolio-target">${imageTag(card)}<div><h2 tabindex="-1">${displayName(card)} 평가</h2><p>${escapeHtml(card.title)}</p></div></div>
-    <form class="portfolio-rubric" data-form="evaluate">
+    ${submitted ? `<p class="portfolio-small">평가 완료</p>` : `<form class="portfolio-rubric" data-form="evaluate">
       ${criteria.map(({ id: key, label, description }) => `<fieldset>
         <legend>${label}</legend><p>${description}</p>
         <div class="portfolio-options">${levels.map(level => `<label><input type="radio" name="${key}" value="${level.value}" required><span>${level.label}</span></label>`).join("")}</div>
       </fieldset>`).join("")}
       <button class="admin-primary" type="submit" disabled>평가 제출</button>
-    </form>
+    </form>`}
   </section>`;
 }
 
@@ -173,7 +177,7 @@ function nominationForm() {
   return `<section class="portfolio-panel portfolio-narrow" data-update-lock>
     <header class="portfolio-split portfolio-nomination-heading">
       <h2 tabindex="-1">성실도 추천</h2>
-      <a class="portfolio-link" href="${escapeHtml(linkFor(false))}" data-view="list">전시자 목록</a>
+      <a class="portfolio-link" href="${escapeHtml(linkFor(false))}" data-view="list">작품 목록</a>
     </header>
     <p>우리 반에서 교육과정 동안 가장 꾸준하고 성실하게 노력한 학생은 누구인가요?</p>
     <form data-form="nominate">
@@ -216,13 +220,14 @@ function render() {
     : tab === "homeroom" ? renderHomeroom(staffView) : participationContent()}`;
 }
 
-function apply(data) {
+function apply(data, nextView = "list") {
   if (staffMode && !account) return;
   overview = data.event;
   participation = data.participation;
   if (staffMode) staffView = data;
-  view = "list";
-  selected = null;
+  const allReviewed = participation?.selfName && participation.cards.length > 0 && participation.done.length === participation.cards.length;
+  view = allReviewed ? "complete" : nextView;
+  if (view !== "evaluate") selected = null;
   if (data.token) {
     token = data.token;
     savedToken(token);
@@ -230,10 +235,10 @@ function apply(data) {
   render();
 }
 
-async function loadStudent() {
+async function loadStudent(nextView) {
   if (token) {
     try {
-      apply(await request("studentView", { token }));
+      apply(await request("studentView", { token }), nextView);
       return;
     } catch (error) {
       if (!errorCode(error, "unauthenticated")) throw error;
@@ -266,6 +271,22 @@ function openView(next) {
   render();
   root.querySelector("h2[tabindex]")?.focus();
 }
+
+function showPortfolioDialog(dialog) {
+  dialog.showModal();
+  dialog.setAttribute("data-update-lock", "");
+}
+
+function showEvaluationNotice(title, message) {
+  evaluationNotice.querySelector("h2").textContent = title;
+  evaluationNotice.querySelector("p").textContent = message;
+  showPortfolioDialog(evaluationNotice);
+}
+
+evaluationNotice.addEventListener("close", () => {
+  evaluationNotice.removeAttribute("data-update-lock");
+  root.querySelector("h2[tabindex]")?.focus();
+});
 
 function replaceEventInUrl() {
   const url = new URL(location.href);
@@ -364,9 +385,19 @@ root.addEventListener("submit", event => {
       if (!staffMode) payload.token = token;
       try {
         apply(await request(action, payload));
+        if (action === "evaluate" && view === "complete") {
+          showEvaluationNotice("작품 평가를 모두 완료했습니다", "평가가 저장됐습니다. 성실도 추천과 참여 종료는 아래에서 확인할 수 있습니다.");
+          return;
+        }
         report(action === "evaluate" ? "평가를 제출했습니다." : previousTarget ? "성실도 추천을 수정했습니다." : "성실도 추천을 제출했습니다.");
         root.querySelector("h2[tabindex]")?.focus();
       } catch (error) {
+        if (action === "evaluate" && errorCode(error, "already-exists")) {
+          if (staffMode) apply(await request("staffView"), "evaluate");
+          else await loadStudent("evaluate");
+          showEvaluationNotice("이미 평가한 작업입니다", "저장된 평가는 수정할 수 없습니다.");
+          return;
+        }
         if (["already-exists", "failed-precondition", "unauthenticated", "aborted"].some(code => errorCode(error, code))) {
           if (staffMode) apply(await request("staffView"));
           else await loadStudent();
@@ -411,8 +442,7 @@ root.addEventListener("click", event => {
     openView(next);
   } else if (next === "leave") {
     leaveDialog.returnValue = "";
-    leaveDialog.showModal();
-    leaveDialog.setAttribute("data-update-lock", "");
+    showPortfolioDialog(leaveDialog);
   } else if (next === "changeName") {
     leaveStudent();
   } else if (next === "refresh" || manage === "refresh") {
