@@ -38,8 +38,18 @@ function addWork(work = {}, workId = "") {
   const row = document.createElement("div");
   row.className = "work-field";
   row.dataset.workId = workId;
-  row.innerHTML = `<div class="work-field-head"><strong>작품 ${String(fields.children.length + 1).padStart(2, "0")}</strong><button class="remove-work" type="button" aria-label="작품 삭제">삭제</button></div><div class="work-field-grid"><label>작품 제목<input name="workTitle" maxlength="80" placeholder="작품 제목"></label><label>작품 설명<textarea name="workDescription" maxlength="500" rows="2" placeholder="작품을 소개하는 문장"></textarea></label><div class="work-image-field"><span>작품 이미지 (선택)</span><input name="workImage" type="hidden"><button class="admin-secondary choose-image" type="button" aria-expanded="false">라이브러리에서 선택</button><div class="selected-image" aria-live="polite">선택한 이미지 없음</div><div class="image-library" hidden></div></div></div>`;
-  row.querySelector(".work-field-grid").insertAdjacentHTML("beforeend", `<label class="portfolio-field" hidden>전시자 이름<input name="studentName" maxlength="40"></label><label class="portfolio-field" hidden>출석번호 (동명이인일 때)<input name="studentNumber" inputmode="numeric" pattern="[0-9]*" maxlength="10"></label>`);
+  row.innerHTML = `<div class="work-field-head"><strong>작품 ${String(fields.children.length + 1).padStart(2, "0")}</strong><button class="remove-work" type="button" aria-label="작품 삭제">삭제</button></div>
+    <div class="work-field-grid">
+      <label><span class="work-title-label">작품 제목</span><input name="workTitle" maxlength="80" placeholder="작품 제목"></label>
+      <label><span class="work-description-label">작품 설명</span><textarea name="workDescription" maxlength="500" rows="2" placeholder="작품을 소개하는 문장"></textarea></label>
+      <div class="work-image-field">
+        <span>작품 이미지 (선택)</span><input name="workImage" type="hidden">
+        <button class="admin-secondary choose-image" type="button" aria-expanded="false">라이브러리에서 선택</button>
+        <div class="selected-image" aria-live="polite">선택한 이미지 없음</div><div class="image-library" hidden></div>
+      </div>
+      <label class="portfolio-field" hidden>전시자 이름 (필수)<input name="studentName" maxlength="40" aria-required="true"></label>
+      <label class="portfolio-field" hidden>출석번호 (동명이인일 때)<input name="studentNumber" inputmode="numeric" pattern="[0-9]*" maxlength="10"></label>
+    </div>`;
   row.querySelector("[name=workTitle]").value = work.title || "";
   row.querySelector("[name=workDescription]").value = work.description || "";
   row.querySelector("[name=workImage]").value = work.imageUrl || "";
@@ -83,7 +93,13 @@ function syncWorkFields() {
   const locked = editingPortfolio && editingPortfolio.status !== "draft";
   [...fields.children].forEach((row, index) => {
     row.querySelector(".work-field-head strong").textContent = `${portfolio ? "전시자" : "작품"} ${String(index + 1).padStart(2, "0")}`;
-    row.querySelector(".work-image-field > span").textContent = portfolio ? "대표 이미지" : "작품 이미지 (선택)";
+    row.querySelector(".work-title-label").textContent = portfolio ? "작품 제목 (필수)" : "작품 제목";
+    row.querySelector(".work-description-label").textContent = portfolio ? "작품 설명 (필수)" : "작품 설명";
+    row.querySelector(".work-image-field > span").textContent = portfolio ? "대표 이미지 (필수)" : "작품 이미지 (선택)";
+    for (const input of row.querySelectorAll("[name=workTitle], [name=workDescription]")) {
+      if (portfolio) input.setAttribute("aria-required", "true");
+      else input.removeAttribute("aria-required");
+    }
     row.querySelectorAll(".portfolio-field").forEach(label => { label.hidden = !portfolio; });
     row.querySelector("[name=studentName]").disabled = !portfolio || Boolean(locked);
     row.querySelector("[name=studentNumber]").disabled = !portfolio || Boolean(locked);
@@ -100,6 +116,7 @@ function syncMode() {
   form.elements.startsAt.disabled = !portfolio || locked;
   form.elements.endsAt.disabled = !portfolio || locked;
   document.querySelector("#exhibition-title-label").textContent = portfolio ? "행사 부제 (선택)" : "전시회 제목";
+  document.querySelector("#exhibition-description-label").textContent = portfolio ? "행사 소개 (선택)" : "소개";
   form.elements.title.placeholder = portfolio ? "예: 2026 시각디자인과" : "예: 2026 겨울 아이디어 전시회";
   document.querySelector("#work-form-label").textContent = portfolio ? "전시자 카드" : "작품";
   document.querySelector("#add-work span").textContent = portfolio ? "전시자 추가" : "작품 추가";
@@ -107,7 +124,7 @@ function syncMode() {
   document.querySelector("#save-exhibition .button-label").textContent = locked ? "변경사항 저장" : portfolio ? "평가 열기" : "전시회 열기";
   document.querySelector("#editor-hint").textContent = portfolio
     ? locked ? "평가를 연 뒤에는 전시자 이름과 명단이 고정됩니다. 표시 명칭과 카드 소개를 수정할 수 있습니다."
-      : "전시자마다 제목, 대표 이미지 한 장, 설명과 이름을 등록하세요. 평가 시작을 비우면 저장 즉시 열립니다."
+      : "평가를 열려면 등록할 카드의 필수 항목을 모두 입력하세요. 평가 시작을 비우면 저장 즉시 열립니다."
     : locked ? "공개한 작품은 투표 기록을 위해 삭제할 수 없습니다. 제목, 설명, 이미지는 수정할 수 있습니다."
       : "작품 이미지는 라이브러리에서 선택합니다. 중간저장한 초안은 관람객에게 보이지 않습니다.";
   syncWorkFields();
@@ -249,15 +266,31 @@ function collectExhibition(publish, portfolio) {
     const imageUrl = row.querySelector("[name=workImage]").value.trim();
     const student = portfolio ? row.querySelector("[name=studentName]").value.trim() : "";
     const number = portfolio ? row.querySelector("[name=studentNumber]").value.trim() : "";
-    if (!publish && !row.dataset.workId && !name && !detail && !imageUrl && !student && !number) return;
-    if (publish && (!name || !detail || (portfolio && (!student || !imageUrl)))) {
-      throw new Error(portfolio ? `${index + 1}번 카드의 전시자 이름, 제목, 대표 이미지와 설명을 입력해주세요.` : `${index + 1}번 작품의 제목과 설명을 입력해주세요.`);
+    if ((!publish || portfolio) && !row.dataset.workId && !name && !detail && !imageUrl && !student && !number) return;
+    if (publish && portfolio) {
+      const missing = [
+        [student, "[name=studentName]", "전시자 이름을 입력해주세요."],
+        [name, "[name=workTitle]", "작품 제목을 입력해주세요."],
+        [imageUrl, ".choose-image", "대표 이미지를 선택해주세요."],
+        [detail, "[name=workDescription]", "작품 설명을 입력해주세요."],
+      ].find(([value]) => !value);
+      if (missing) {
+        const [, selector, message] = missing;
+        row.querySelector(selector).focus();
+        throw new Error(`${index + 1}번 카드의 ${message}`);
+      }
+    } else if (publish && (!name || !detail)) {
+      throw new Error(`${index + 1}번 작품의 제목과 설명을 입력해주세요.`);
     }
     let id = row.dataset.workId;
     if (!id) { do { id = `work-${nextNumber++}`; } while (usedIds.has(id)); usedIds.add(id); }
     works[id] = { title: name, description: detail, imageUrl, order: index + 1, ...(portfolio ? { name: student, number } : {}) };
   });
   if (portfolio) {
+    if (publish && !Object.keys(works).length) {
+      fields.querySelector("[name=studentName]")?.focus();
+      throw new Error("전시자 카드를 최소 1명 등록해주세요.");
+    }
     if (!editingId) portfolioCreateId ??= `p-${crypto.randomUUID()}`;
     return {
       id: editingId, createId: portfolioCreateId, label: form.elements.portfolioLabel.value, title, description, cards: works, open: publish,
