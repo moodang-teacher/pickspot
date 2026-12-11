@@ -6,6 +6,7 @@ import { escapeHtml, managementForm, renderHomeroom, renderOperations } from "./
 const params = new URLSearchParams(location.search);
 let id = params.get("id");
 const staffMode = params.get("role") === "staff";
+const teacherEntry = staffMode && params.get("tab") === "teacher";
 const fromApp = !id && !staffMode;
 const root = document.querySelector("#portfolio-content");
 const message = document.querySelector("#portfolio-message");
@@ -33,7 +34,13 @@ let busy = false;
 const report = text => { message.textContent = text; };
 const request = (action, data = {}) => portfolioRequest(action, { ...data, id });
 const validId = typeof id === "string" && /^[A-Za-z0-9_-]{8,64}$/u.test(id);
-const linkFor = staff => new URL(`portfolio.html?id=${encodeURIComponent(id)}${staff ? "&role=staff" : ""}`, location.href).href;
+const linkFor = (staff, initialTab) => {
+  const url = new URL("portfolio.html", location.href);
+  url.searchParams.set("id", id);
+  if (staff) url.searchParams.set("role", "staff");
+  if (initialTab) url.searchParams.set("tab", initialTab);
+  return url.href;
+};
 const displayName = card => escapeHtml(`${card.name}${card.number ? ` (${card.number}번)` : ""}`);
 const imageTag = card => isPortfolioImage(card.imageUrl)
   ? `<img src="${escapeHtml(card.imageUrl)}" alt="" loading="lazy" decoding="async">` : "";
@@ -215,10 +222,16 @@ function render() {
   }
   const allowed = Object.keys(tabs).filter(key => staffView.permissions[key]);
   if (!allowed.includes(tab)) tab = allowed.includes("admin") ? "admin" : allowed[0];
+  const canSetPermissions = tab === "admin" && staffView.event.status !== "finalized";
+  const teacherAccessNotice = !staffView.permissions.teacher && (teacherEntry || canSetPermissions)
+    ? `<p class="portfolio-small">현재 계정에 평가 교사 권한이 없습니다.${canSetPermissions
+      ? ` <a class="portfolio-link" href="#portfolio-staff-access">교사·담임 권한</a>에서 평가 교사를 추가하세요.`
+      : !staffView.permissions.admin && staffView.event.status !== "finalized" ? " 행사 관리자에게 평가 교사 권한을 요청하세요." : ""}</p>`
+    : "";
   root.innerHTML = `<nav class="portfolio-tabs portfolio-print-hide" aria-label="평가 업무">
     ${allowed.map(key => `<button class="admin-secondary" type="button" data-tab="${key}" aria-pressed="${tab === key}">${tabs[key]}</button>`).join("")}
     <button class="admin-secondary" data-view="signOut" type="button">로그아웃</button>
-  </nav>${tab === "admin" ? renderOperations(staffView, linkFor(false), linkFor(true))
+  </nav>${teacherAccessNotice}${tab === "admin" ? renderOperations(staffView, linkFor(false), linkFor(true, "teacher"))
     : tab === "homeroom" ? renderHomeroom(staffView) : participationContent()}`;
 }
 
@@ -350,7 +363,11 @@ root.addEventListener("submit", event => {
     if (form.dataset.operation) {
       const { action, ...payload } = managementForm(form);
       if (action === "correct" && !window.confirm("선택한 학생 이름의 해당 제출을 취소할까요?")) return;
-      apply(await request(action, payload));
+      const data = await request(action, payload);
+      if (action === "staff" && teacherEntry && !staffView.permissions.teacher && data.permissions.teacher) {
+        tab = "teacher";
+      }
+      apply(data);
       report(action === "correct" ? "해당 제출을 취소했습니다." : "저장했습니다.");
       return;
     }
@@ -457,11 +474,20 @@ root.addEventListener("click", event => {
   } else if (manage === "print") {
     window.print();
   } else if (manage === "copyStaff") {
-    const url = linkFor(true);
+    const url = linkFor(true, "teacher");
     void run(async () => {
-      try { await navigator.clipboard.writeText(url); report("행사 주소를 복사했습니다."); }
+      try { await navigator.clipboard.writeText(url); report("교사 작품 평가 주소를 복사했습니다."); }
       catch { report(url); }
     }, control);
+  } else if (manage === "editStaff") {
+    const member = staffView.staff.find(item => item.key === key);
+    const form = root.querySelector('[data-operation="staff"]');
+    if (member && form) {
+      form.elements.email.value = member.email;
+      form.elements.teacher.checked = member.teacher;
+      form.elements.homeroom.checked = member.homeroom;
+      form.elements.teacher.focus();
+    }
   } else if (manage) {
     const confirmation = {
       close: "지금 평가를 마감할까요? 이후 작품 평가와 추천 제출이 종료됩니다.",
@@ -489,7 +515,7 @@ if (fromApp) {
         staffView = null;
         participation = null;
         overview = null;
-        tab = null;
+        tab = teacherEntry ? "teacher" : null;
         view = "list";
         render();
         if (!user) return;

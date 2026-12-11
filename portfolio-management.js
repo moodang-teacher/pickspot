@@ -90,16 +90,20 @@ export function renderOperations(view, studentUrl, staffUrl) {
     </div>
     <div class="portfolio-actions">
       ${published ? `<a class="admin-secondary" href="${studentUrl}">학생 화면</a>` : ""}
+      <a class="admin-secondary" href="${staffUrl}">작품 평가 열기</a>
       ${actionButton("copyStaff", "교사 주소 복사")}
     </div>
   </section>
   ${resultsPanel(view)}
-  <section class="portfolio-panel portfolio-managed">
+  <section class="portfolio-panel portfolio-managed" id="portfolio-staff-access">
     <h2>교사·담임 권한</h2>
     <p class="portfolio-small">평가 교사는 작품을 평가하고, 담임은 성실도 가산점을 저장합니다. 한 계정에 두 역할을 지정할 수 있습니다.</p>
     <ul>${staff.map(member => `<li class="portfolio-split">
       <span>${escapeHtml(member.email)} · ${[member.teacher && "평가 교사", member.homeroom && "담임"].filter(Boolean).join(" · ")}</span>
-      ${finalized ? "" : `<button class="admin-secondary" type="button" data-manage="removeStaff" data-key="${escapeHtml(member.key)}">권한 해제</button>`}
+      ${finalized ? "" : `<div class="portfolio-actions">
+        <button class="admin-secondary" type="button" data-manage="editStaff" data-key="${escapeHtml(member.key)}">권한 수정</button>
+        <button class="admin-secondary" type="button" data-manage="removeStaff" data-key="${escapeHtml(member.key)}">권한 해제</button>
+      </div>`}
     </li>`).join("")}</ul>
     ${finalized ? "" : `<form data-operation="staff">
       <label>교사 로그인 이메일<input type="email" name="email" maxlength="254" required autocomplete="off" aria-describedby="portfolio-staff-email-hint"></label>
