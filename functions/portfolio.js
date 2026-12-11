@@ -169,9 +169,10 @@ export function participation(event, evaluator) {
     id, name, title, description, imageUrl, number: groups.get(nameKey(name)).length > 1 ? number : "",
   }));
   const done = Object.keys(event.evaluations?.[evaluator.key] ?? {});
+  const nomineeId = evaluator.cardId ? event.nominations?.[evaluator.key]?.target ?? null : null;
   return {
     cards: cards.filter(card => card.id !== evaluator.cardId),
-    done, nominated: Boolean(event.nominations?.[evaluator.key]),
+    done, nominated: Boolean(nomineeId), nomineeId,
     selfName: evaluator.cardId ? event.cards[evaluator.cardId].name : null,
   };
 }
@@ -211,9 +212,15 @@ export function recordNomination(event, evaluator, data, now) {
   requireOpen(event, now);
   requireCondition(evaluator.role === "student", "permission-denied", "학생만 성실도 추천에 참여할 수 있습니다.");
   const target = targetFor(event, evaluator, data.target);
-  requireCondition(!event.nominations?.[evaluator.key], "already-exists", "이미 성실도 추천을 제출했습니다.");
+  const previous = event.nominations?.[evaluator.key];
+  requireCondition(!previous || data.previousTarget, "already-exists", "이미 성실도 추천을 제출했습니다.");
+  requireCondition((previous?.target ?? null) === (data.previousTarget ?? null),
+    "aborted", "추천이 변경되었습니다. 현재 추천을 확인하고 다시 수정해주세요.");
+  if (previous?.target === target) return event;
   event.nominations ??= {};
-  event.nominations[evaluator.key] = { target, submittedAt: now };
+  event.nominations[evaluator.key] = previous
+    ? { ...previous, target, updatedAt: now }
+    : { target, submittedAt: now };
   return event;
 }
 

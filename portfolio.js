@@ -114,10 +114,11 @@ function staffLogin() {
 }
 
 function cardList() {
-  const { cards, done, nominated, selfName } = participation;
+  const { cards, done, nominated, nomineeId, selfName } = participation;
   const completed = new Set(done);
   const open = overview.status === "open";
   const hasSubmitted = done.length || nominated;
+  const nominee = cards.find(card => card.id === nomineeId);
   return `<section class="portfolio-panel">
     <div class="portfolio-split">
       <div><h2 tabindex="-1">평가할 전시자</h2>
@@ -138,7 +139,10 @@ function cardList() {
     </article>`).join("")}</div>
   </section>
   ${selfName ? `<section class="portfolio-panel portfolio-split"><div><h2>성실도 추천</h2>
-    <p class="portfolio-small">${nominated ? "추천을 제출했습니다." : "교육과정 동안 꾸준히 노력한 학생을 한 명 추천할 수 있습니다."}</p></div>
+    <p class="portfolio-small">${nominee ? `추천한 학생 ${open
+      ? `<button class="portfolio-link portfolio-nominee" type="button" data-view="nominate" aria-label="${displayName(nominee)} 추천 수정">${displayName(nominee)}</button>`
+      : `<strong>${displayName(nominee)}</strong>`}`
+      : nominated ? "추천을 제출했습니다." : "교육과정 동안 꾸준히 노력한 학생을 한 명 추천할 수 있습니다."}</p></div>
     ${open && !nominated && cards.length ? `<button class="admin-secondary" type="button" data-view="nominate">추천하기</button>` : ""}
   </section>` : ""}`;
 }
@@ -160,14 +164,17 @@ function evaluationForm() {
 }
 
 function nominationForm() {
+  const { cards, nomineeId } = participation;
   return `<section class="portfolio-panel portfolio-narrow" data-update-lock>
-    <button class="portfolio-link" type="button" data-view="list">전시자 목록</button>
-    <h2 tabindex="-1">성실도 추천</h2>
+    <header class="portfolio-split portfolio-nomination-heading">
+      <h2 tabindex="-1">성실도 추천</h2>
+      <a class="portfolio-link" href="${escapeHtml(linkFor(false))}" data-view="list">전시자 목록</a>
+    </header>
     <p>우리 반에서 교육과정 동안 가장 꾸준하고 성실하게 노력한 학생은 누구인가요?</p>
     <form data-form="nominate">
       <label>추천할 학생<select name="target" required><option value="">한 명 선택</option>
-        ${participation.cards.map(card => `<option value="${escapeHtml(card.id)}">${displayName(card)}</option>`).join("")}</select></label>
-      <button class="admin-primary" type="submit">추천 제출</button>
+        ${cards.map(card => `<option value="${escapeHtml(card.id)}"${card.id === nomineeId ? " selected" : ""}>${displayName(card)}</option>`).join("")}</select></label>
+      <button class="admin-primary" type="submit" ${nomineeId ? "disabled" : ""}>${nomineeId ? "추천 변경 저장" : "추천 제출"}</button>
     </form>
   </section>`;
 }
@@ -322,16 +329,17 @@ root.addEventListener("submit", event => {
       return;
     }
     if (action === "evaluate" || action === "nominate") {
+      const previousTarget = action === "nominate" ? participation.nomineeId : null;
       const payload = action === "evaluate"
         ? { target: selected, ratings: Object.fromEntries(criteria.map(criterion => [criterion.id, Number(values.get(criterion.id))])) }
-        : { target: values.get("target") };
+        : { target: values.get("target"), ...(previousTarget ? { previousTarget } : {}) };
       if (!staffMode) payload.token = token;
       try {
         apply(await request(action, payload));
-        report(action === "evaluate" ? "평가를 제출했습니다." : "성실도 추천을 제출했습니다.");
+        report(action === "evaluate" ? "평가를 제출했습니다." : previousTarget ? "성실도 추천을 수정했습니다." : "성실도 추천을 제출했습니다.");
         root.querySelector("h2[tabindex]")?.focus();
       } catch (error) {
-        if (errorCode(error, "already-exists") || errorCode(error, "failed-precondition") || errorCode(error, "unauthenticated")) {
+        if (["already-exists", "failed-precondition", "unauthenticated", "aborted"].some(code => errorCode(error, code))) {
           if (staffMode) apply(await request("staffView"));
           else await loadStudent();
         }
@@ -347,13 +355,25 @@ root.addEventListener("input", event => {
   form.querySelector("button[type=submit]").disabled = form.querySelectorAll("input:checked").length !== criteria.length;
 });
 
+root.addEventListener("change", event => {
+  const form = event.target.closest("[data-form=nominate]");
+  if (!form || !participation.nomineeId) return;
+  form.querySelector("button[type=submit]").disabled = !form.elements.target.value ||
+    form.elements.target.value === participation.nomineeId;
+});
+
 root.addEventListener("click", event => {
-  const button = event.target.closest("button");
-  if (!button || busy) return;
-  const { view: next, card, tab: nextTab, manage, key, event: eventId } = button.dataset;
+  const control = event.target.closest("button, a[data-view]");
+  if (!control) return;
+  if (control.matches("a")) {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+  }
+  if (busy) return;
+  const { view: next, card, tab: nextTab, manage, key, event: eventId } = control.dataset;
   if (eventId) {
     const event = foundEvents.find(item => item.id === eventId);
-    if (event) void run(() => chooseEvent(event), button);
+    if (event) void run(() => chooseEvent(event), control);
   } else if (nextTab) {
     tab = nextTab;
     openView("list");
@@ -381,9 +401,9 @@ root.addEventListener("click", event => {
     void run(async () => {
       if (staffMode) apply(await request("staffView"));
       else await loadStudent();
-    }, button);
+    }, control);
   } else if (next === "signOut") {
-    void run(signOutAdmin, button);
+    void run(signOutAdmin, control);
   } else if (manage === "print") {
     window.print();
   } else if (manage === "copyStaff") {
@@ -391,7 +411,7 @@ root.addEventListener("click", event => {
     void run(async () => {
       try { await navigator.clipboard.writeText(url); report("행사 주소를 복사했습니다."); }
       catch { report(url); }
-    }, button);
+    }, control);
   } else if (manage) {
     const confirmation = {
       close: "지금 평가를 마감할까요? 이후 작품 평가와 추천 제출이 종료됩니다.",
@@ -402,7 +422,7 @@ root.addEventListener("click", event => {
     void run(async () => {
       apply(await request(manage, { key: key || null }));
       report(manage === "finalize" ? "평가 결과를 확정했습니다." : "저장했습니다.");
-    }, button);
+    }, control);
   }
 });
 

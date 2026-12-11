@@ -102,15 +102,22 @@ test("self-rating, incomplete ratings and duplicate submissions are rejected acr
   assert.equal(Object.hasOwn(participation, "evaluations"), false);
 });
 
-test("recommendations are separate, unique, private and correctable by the administrator", async () => {
+test("students see only their own recommendation and editing it replaces the single counted record", async () => {
   const { call, publish } = setup();
   await publish();
   const { token } = await call("join", { name: "김가" });
   await assert.rejects(call("nominate", { token, target: "work-1" }), { code: "failed-precondition" });
-  await call("nominate", { token, target: "work-2" });
+  const initial = await call("nominate", { token, target: "work-2" });
+  assert.equal(initial.participation.nomineeId, "work-2");
+  assert.equal((await call("join", { name: "한나" })).participation.nomineeId, null);
   await assert.rejects(call("nominate", { token, target: "work-3" }), { code: "already-exists" });
+  await assert.rejects(call("nominate", { token, target: "work-1", previousTarget: "work-2" }), { code: "failed-precondition" });
+  const edited = await call("nominate", { token, target: "work-3", previousTarget: "work-2" });
+  assert.equal(edited.participation.nomineeId, "work-3");
+  await assert.rejects(call("nominate", { token, target: "work-2", previousTarget: "work-2" }), { code: "aborted" });
+  assert.equal((await call("studentView", { token })).participation.nomineeId, "work-3");
   const { recommendationCounts, results } = await call("staffView", {}, "admin");
-  assert.equal(recommendationCounts["work-2"], 1);
+  assert.deepEqual(recommendationCounts, { "work-1": 0, "work-2": 0, "work-3": 1 });
   assert.equal(results[1].bonus, null);
   await assert.rejects(call("staffView", {}, "random-user"), { code: "permission-denied" });
   await call("correct", { student: "work-1", kind: "nomination" }, "admin");
@@ -133,8 +140,10 @@ test("teacher access, bonus access and deadline are checked before saving grades
   await assert.rejects(call("bonus", { target: "work-1", score: 6 }, "homeroom"), { code: "invalid-argument" });
   await call("evaluate", { target: "work-1", ratings: grades() }, "teacher");
   await call("evaluate", { token, target: "work-1", ratings: grades() });
+  await call("nominate", { token, target: "work-1" });
   advance(1000);
   await assert.rejects(call("evaluate", { target: "work-2", ratings: grades() }, "teacher"), { code: "failed-precondition" });
+  await assert.rejects(call("nominate", { token, target: "work-3", previousTarget: "work-1" }), { code: "failed-precondition" });
   await call("bonus", { target: "work-1", score: 0 }, "homeroom");
   await call("award", { target: "work-1", award: "우수상" }, "admin");
   const view = await call("finalize", {}, "admin");
