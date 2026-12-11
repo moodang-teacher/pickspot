@@ -2,6 +2,7 @@ export const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, chara
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
 
 const number = value => value == null ? "—" : value.toFixed(2);
+const bonusScores = [0, 1, 2, 3, 4, 5];
 const orderedCards = cards => Object.entries(cards ?? {}).sort(([, a], [, b]) => a.order - b.order);
 const studentName = card => `${card.name}${card.number ? ` (${card.number}번)` : ""}`;
 const optionsFor = cards => orderedCards(cards).map(([id, card]) => `<option value="${escapeHtml(id)}">${escapeHtml(studentName(card))}</option>`).join("");
@@ -23,14 +24,17 @@ export function renderHomeroom(view) {
   const cards = orderedCards(view.cards);
   return `<section class="portfolio-panel portfolio-managed">
     <h2>교육과정 성실도</h2>
-    <p class="portfolio-small">수업 참여, 과제 수행, 피드백 반영, 꾸준한 노력과 성장을 기준으로 평가합니다. 정당한 사유가 있는 결석은 불이익에서 제외합니다.</p>
+    <p class="portfolio-small">수업 참여, 과제 수행, 피드백 반영, 꾸준한 노력과 성장을 기준으로 평가합니다. 정당한 사유가 있는 결석은 불이익에서 제외합니다. 저장한 가산점은 종합 집계의 최종 점수에 반영됩니다.</p>
     ${!editable ? `<p class="portfolio-empty">가산점은 평가를 연 뒤 결과 확정 전까지 입력할 수 있습니다.</p>` : ""}
     ${cards.map(([id, card]) => {
       const bonus = view.bonuses?.[id];
       return `<details>
         <summary>${escapeHtml(studentName(card))} · ${bonus ? `${bonus.score}점` : "미입력"}</summary>
         <form data-operation="bonus" data-target="${escapeHtml(id)}">
-          <label>가산점 (0~5점)<input type="number" name="score" min="0" max="5" step="1" value="${bonus?.score ?? ""}" required ${editable ? "" : "disabled"}></label>
+          <label>가산점 (0~5점)<select name="score" required ${editable ? "" : "disabled"}>
+            <option value="">미입력</option>
+            ${bonusScores.map(score => `<option value="${score}"${score === bonus?.score ? " selected" : ""}>${score}점</option>`).join("")}
+          </select></label>
           <label>평가 근거 (선택)<textarea name="evidence" rows="3" maxlength="1000" ${editable ? "" : "disabled"}>${escapeHtml(bonus?.evidence)}</textarea></label>
           ${editable ? `<button class="admin-primary" type="submit">가산점 저장</button>` : ""}
         </form>
@@ -92,12 +96,14 @@ export function renderOperations(view, studentUrl, staffUrl) {
   ${resultsPanel(view)}
   <section class="portfolio-panel portfolio-managed">
     <h2>교사·담임 권한</h2>
+    <p class="portfolio-small">평가 교사는 작품을 평가하고, 담임은 성실도 가산점을 저장합니다. 한 계정에 두 역할을 지정할 수 있습니다.</p>
     <ul>${staff.map(member => `<li class="portfolio-split">
       <span>${escapeHtml(member.email)} · ${[member.teacher && "평가 교사", member.homeroom && "담임"].filter(Boolean).join(" · ")}</span>
       ${finalized ? "" : `<button class="admin-secondary" type="button" data-manage="removeStaff" data-key="${escapeHtml(member.key)}">권한 해제</button>`}
     </li>`).join("")}</ul>
     ${finalized ? "" : `<form data-operation="staff">
-      <label>Firebase 로그인 이메일<input type="email" name="email" maxlength="254" required autocomplete="off"></label>
+      <label>교사 로그인 이메일<input type="email" name="email" maxlength="254" required autocomplete="off" aria-describedby="portfolio-staff-email-hint"></label>
+      <p class="portfolio-small" id="portfolio-staff-email-hint">교사가 PickSpot에 로그인할 때 사용하는 등록된 이메일을 입력하세요.</p>
       <div class="portfolio-checks"><label><input type="checkbox" name="teacher">평가 교사</label><label><input type="checkbox" name="homeroom">담임</label></div>
       <button class="admin-primary" type="submit">권한 저장</button>
     </form>`}
@@ -124,7 +130,10 @@ export function managementForm(form) {
   const values = new FormData(form);
   const target = form.dataset.target;
   const action = form.dataset.operation;
-  if (action === "bonus") return { action, target, score: Number(values.get("score")), evidence: values.get("evidence") };
+  if (action === "bonus") {
+    const score = values.get("score");
+    return { action, target, score: score ? Number(score) : null, evidence: values.get("evidence") };
+  }
   if (action === "award") return { action, target, award: values.get("award") };
   if (action === "staff") return { action, email: values.get("email"), teacher: values.has("teacher"), homeroom: values.has("homeroom") };
   const choice = values.get("target");
