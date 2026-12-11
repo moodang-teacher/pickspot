@@ -1,5 +1,5 @@
 import {
-  PortfolioError, accountKey, findStudent, getState, manageEvent, overview, participation,
+  PortfolioError, accountKey, findStudent, findStudentEvents, manageEvent, overview, participation,
   recordEvaluation, recordNomination, saveEvent, staffView, studentForToken, studentToken, teacherActor,
 } from "./portfolio.js";
 
@@ -28,6 +28,9 @@ export async function handlePortfolio(data, uid, store, currentTime = Date.now) 
     const now = currentTime();
     return { events: Object.entries(await store.list()).map(([key, event]) => overview(key, event, now)) };
   }
+  if (action === "findEvents") {
+    return { events: findStudentEvents(await store.list(), data, currentTime()) };
+  }
   if (action === "save" && !id) {
     if (typeof data.createId !== "string" || !/^p-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(data.createId)) {
       throw new PortfolioError("invalid-argument", "새 평가 행사 정보를 확인해주세요.");
@@ -52,7 +55,9 @@ export async function handlePortfolio(data, uid, store, currentTime = Date.now) 
     if (action === "studentView") {
       return { event: info, participation: participation(event, studentForToken(event, token, now)) };
     }
-    if (info.status !== "open") throw new PortfolioError("failed-precondition", "현재 평가 참여 기간이 아닙니다.");
+    if (!["open", "scheduled"].includes(info.status)) {
+      throw new PortfolioError("failed-precondition", "현재 평가 참여 기간이 아닙니다.");
+    }
     const match = findStudent(event, data);
     if (match.needsNumber) return match;
     if (action === "match") return { name: match.name, number: match.number };

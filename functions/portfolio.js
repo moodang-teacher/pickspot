@@ -88,12 +88,14 @@ export function saveEvent(event, data, actor, now) {
   const published = opening || previousStatus !== "draft";
   const title = field(data.title, 80, "부제");
   const description = field(data.description, 500, "행사 소개");
-  const cards = cleanCards(data.cards, published);
-  const startsAt = previousStatus === "draft" ? dateValue(data.startsAt) : event.startsAt ?? null;
+  const editableStart = previousStatus === "draft" || ["scheduled", "open"].includes(getState(event, now));
+  const startsAt = editableStart && Object.hasOwn(data, "startsAt") ? dateValue(data.startsAt) : event?.startsAt ?? null;
   const endsAt = previousStatus === "draft" ? dateValue(data.endsAt) : event.endsAt ?? null;
-  requireCondition(previousStatus !== "draft" || !startsAt || !endsAt || startsAt < endsAt,
+  requireCondition(!editableStart || !published || startsAt, "invalid-argument", "평가 시작 시각을 입력해주세요.");
+  requireCondition(!editableStart || !startsAt || !endsAt || startsAt < endsAt,
     "invalid-argument", "평가 마감은 시작보다 늦어야 합니다.");
   requireCondition(!opening || !endsAt || endsAt > now, "invalid-argument", "이미 지난 시각에는 평가를 열 수 없습니다.");
+  const cards = cleanCards(data.cards, published);
   if (previousStatus !== "draft") {
     const previousCards = event.cards ?? {};
     requireCondition(Object.keys(previousCards).length === Object.keys(cards).length &&
@@ -101,8 +103,7 @@ export function saveEvent(event, data, actor, now) {
     "failed-precondition", "평가를 연 뒤에는 전시자 이름, 출석번호, 명단을 변경할 수 없습니다.");
   }
   return {
-    ...event, label: data.label, title, description, cards, endsAt,
-    startsAt: opening ? startsAt || now : startsAt,
+    ...event, label: data.label, title, description, cards, startsAt, endsAt,
     status: opening ? "open" : previousStatus,
     createdAt: event?.createdAt ?? now, updatedAt: now,
     sessionSecret: event?.sessionSecret ?? randomBytes(32).toString("base64url"),
@@ -117,6 +118,15 @@ export function findStudent(event, data) {
   const match = matches.length === 1 ? matches[0] : matches.find(([, card]) => card.number === number);
   requireCondition(match, "not-found", "등록된 이름 또는 출석번호를 확인해주세요.");
   return { cardId: match[0], name: match[1].name, number: matches.length > 1 ? match[1].number : "" };
+}
+
+export function findStudentEvents(events, data, now) {
+  const name = nameKey(field(data.name, 40, "이름", true));
+  return Object.entries(events)
+    .filter(([, event]) => ["open", "scheduled"].includes(getState(event, now)) &&
+      Object.values(event.cards ?? {}).some(card => nameKey(card.name) === name))
+    .map(([id, event]) => overview(id, event, now))
+    .sort((a, b) => Number(b.status === "open") - Number(a.status === "open") || b.startsAt - a.startsAt);
 }
 
 function signStudent(event, value) {

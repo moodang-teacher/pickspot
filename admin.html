@@ -36,7 +36,10 @@
               <label><span id="exhibition-description-label">소개</span><textarea name="description" maxlength="500" rows="3" placeholder="관람객에게 보여줄 전시회 소개"></textarea></label>
             </div>
             <div class="form-grid" id="portfolio-schedule" hidden>
-              <label>평가 시작 시각 (선택)<input type="datetime-local" name="startsAt"></label>
+              <div>
+                <label>평가 시작 시각 (필수)<input type="datetime-local" name="startsAt" aria-required="true"></label>
+                <button class="admin-secondary" id="set-portfolio-start-now" type="button">현재 시각 입력</button>
+              </div>
               <label>평가 마감 시각 (선택)<input type="datetime-local" name="endsAt"></label>
             </div>
             <div class="work-form-heading"><h3 id="work-form-label">작품</h3><button class="admin-secondary" id="add-work" type="button"><svg class="lucide-icon" aria-hidden="true" focusable="false"><use href="assets/lucide-icons.svg#plus"></use></svg><span>작품 추가</span></button></div>

@@ -113,7 +113,8 @@ function syncMode() {
   form.elements.mode.disabled = Boolean(editingId);
   document.querySelector("#portfolio-label").hidden = !portfolio;
   document.querySelector("#portfolio-schedule").hidden = !portfolio;
-  form.elements.startsAt.disabled = !portfolio || locked;
+  form.elements.startsAt.disabled = !portfolio || ["closed", "finalized"].includes(item?.status);
+  document.querySelector("#set-portfolio-start-now").hidden = form.elements.startsAt.disabled;
   form.elements.endsAt.disabled = !portfolio || locked;
   document.querySelector("#exhibition-title-label").textContent = portfolio ? "행사 부제 (선택)" : "전시회 제목";
   document.querySelector("#exhibition-description-label").textContent = portfolio ? "행사 소개 (선택)" : "소개";
@@ -123,8 +124,8 @@ function syncMode() {
   document.querySelector("#add-work").disabled = portfolio ? locked : item?.status === "closed";
   document.querySelector("#save-exhibition .button-label").textContent = locked ? "변경사항 저장" : portfolio ? "평가 열기" : "전시회 열기";
   document.querySelector("#editor-hint").textContent = portfolio
-    ? locked ? "평가를 연 뒤에는 전시자 이름과 명단이 고정됩니다. 표시 명칭과 카드 소개를 수정할 수 있습니다."
-      : "평가를 열려면 등록할 카드의 필수 항목을 모두 입력하세요. 평가 시작을 비우면 저장 즉시 열립니다."
+    ? locked ? "표시 명칭과 카드 소개를 수정할 수 있습니다. 평가 시작 시각은 마감 전까지 변경할 수 있습니다."
+      : "평가 시작 시각과 카드의 필수 항목을 입력하세요. 시작 시각 이후에 학생과 교사가 평가를 제출할 수 있습니다."
     : locked ? "공개한 작품은 투표 기록을 위해 삭제할 수 없습니다. 제목, 설명, 이미지는 수정할 수 있습니다."
       : "작품 이미지는 라이브러리에서 선택합니다. 중간저장한 초안은 관람객에게 보이지 않습니다.";
   syncWorkFields();
@@ -191,8 +192,7 @@ async function refreshPortfolios() {
         <div class="admin-event-actions">
           <button type="button" data-portfolio-edit="${escapeHtml(item.id)}">수정</button>
           <a href="${portfolioUrl(item.id, "staff")}">운영·결과</a>
-          ${item.status !== "draft" ? `<a href="${portfolioUrl(item.id)}" target="_blank" rel="noopener">학생 화면</a>
-            <button type="button" data-portfolio-copy="${escapeHtml(item.id)}">학생 주소 복사</button>` : ""}
+          ${item.status !== "draft" ? `<a href="${portfolioUrl(item.id)}" target="_blank" rel="noopener">학생 화면</a>` : ""}
         </div>
       </div>`).join("") : `<div class="admin-empty">등록된 평가 행사가 없습니다.</div>`;
   } catch (error) {
@@ -256,6 +256,11 @@ function collectExhibition(publish, portfolio) {
   if (editingId && !previous) throw new Error("전시회를 찾을 수 없습니다. 목록을 새로고침해주세요.");
   const title = form.elements.title.value.trim();
   const description = form.elements.description.value.trim();
+  const startInput = form.elements.startsAt;
+  if (portfolio && publish && !startInput.disabled && !startInput.value) {
+    startInput.focus();
+    throw new Error("평가 시작 시각을 입력해주세요.");
+  }
   if (!portfolio && publish && (!title || !description)) throw new Error("전시회 제목과 소개를 입력해주세요.");
   const works = {};
   const usedIds = new Set(Object.keys(previous?.works || {}));
@@ -294,7 +299,8 @@ function collectExhibition(publish, portfolio) {
     if (!editingId) portfolioCreateId ??= `p-${crypto.randomUUID()}`;
     return {
       id: editingId, createId: portfolioCreateId, label: form.elements.portfolioLabel.value, title, description, cards: works, open: publish,
-      startsAt: form.elements.startsAt.value ? Date.parse(form.elements.startsAt.value) : null,
+      ...(startInput.value !== dateTimeValue(editingPortfolio?.startsAt)
+        ? { startsAt: startInput.value ? Date.parse(startInput.value) : null } : {}),
       endsAt: form.elements.endsAt.value ? Date.parse(form.elements.endsAt.value) : null,
     };
   }
@@ -316,7 +322,7 @@ async function saveEditor(publish) {
     if (portfolio) {
       await portfolioRequest("save", item);
       resetEditor();
-      announce(wasPublished ? "평가 행사 변경사항을 저장했습니다." : publish ? "평가 행사를 열었습니다. 행사 목록에서 학생 주소를 복사할 수 있습니다." : "평가 행사 초안을 저장했습니다.");
+      announce(wasPublished ? "평가 행사 변경사항을 저장했습니다." : publish ? "평가 행사를 열었습니다. 학생은 PickSpot의 포트폴리오전시회에서 본인 이름으로 들어올 수 있습니다." : "평가 행사 초안을 저장했습니다.");
       await refreshPortfolios();
       return;
     }
@@ -331,6 +337,11 @@ async function saveEditor(publish) {
 document.querySelector("#add-work").addEventListener("click", () => addWork());
 document.querySelector("#save-draft").addEventListener("click", () => saveEditor(false));
 document.querySelector("#cancel-edit").addEventListener("click", resetEditor);
+document.querySelector("#set-portfolio-start-now").addEventListener("click", () => {
+  const input = form.elements.startsAt;
+  input.value = dateTimeValue(Date.now());
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+});
 form.elements.mode.addEventListener("change", syncMode);
 resetEditor();
 loadImageLibrary();
@@ -371,12 +382,6 @@ list.addEventListener("click", async event => {
 
 portfolioList.addEventListener("click", async event => {
   const edit = event.target.closest("[data-portfolio-edit]");
-  const copy = event.target.closest("[data-portfolio-copy]");
-  if (copy) {
-    const url = portfolioUrl(copy.dataset.portfolioCopy);
-    try { await navigator.clipboard.writeText(url); announce("학생 평가 주소를 복사했습니다."); }
-    catch { announce(`학생 평가 주소 ${url}`); }
-  }
   if (edit && !busy) {
     edit.disabled = true;
     try {

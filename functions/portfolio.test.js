@@ -26,7 +26,7 @@ function setup() {
     name, number, title: `${name}의 포트폴리오`, description: "현장 전시", imageUrl: "assets/works/cover.webp",
   });
   const data = {
-    createId, label: "portfolio", open: true,
+    createId, label: "portfolio", open: true, startsAt: now,
     cards: { "work-1": card("김 가"), "work-2": card("한나"), "work-3": card("윤슬") },
   };
   const publish = overrides => call("save", { ...data, id: null, ...overrides }, "admin");
@@ -61,6 +61,30 @@ test("names come from cards and duplicate names require distinct attendance numb
   await assert.rejects(call("join", { name: "한나", number: "3" }), { code: "not-found" });
   const { participation } = await call("join", { name: "한나", number: "1" });
   assert.deepEqual(participation.cards.map(card => [card.id, card.number]), [["work-2", "2"]]);
+});
+
+test("a start time is required to publish and can be corrected before the evaluation closes", async () => {
+  const { call, publish, data, now, advance } = setup();
+  await assert.rejects(publish({ startsAt: null }), { code: "invalid-argument", message: "평가 시작 시각을 입력해주세요." });
+  await publish({ open: false, startsAt: null });
+  assert.deepEqual((await call("findEvents", { name: "김가" })).events, []);
+  const date = now();
+  await call("save", { ...data, startsAt: date + 1_000, endsAt: date + 2_000 }, "admin");
+  const found = await call("findEvents", { name: "김가" });
+  assert.equal(found.events[0].status, "scheduled");
+  assert.equal(Object.hasOwn(found.events[0], "cards"), false);
+  assert.deepEqual((await call("findEvents", { name: "미등록" })).events, []);
+  const { token } = await call("join", { name: "김가" });
+  await assert.rejects(call("evaluate", { token, target: "work-2", ratings: grades() }), { code: "failed-precondition" });
+  await assert.rejects(call("save", { ...data, startsAt: date + 3_000, endsAt: date + 4_000 }, "admin"), { code: "invalid-argument" });
+  await call("save", data, "admin");
+  await call("evaluate", { token, target: "work-2", ratings: grades() });
+  assert.deepEqual((await call("studentView", { token })).participation.done, ["work-2"]);
+  advance(2_000);
+  await call("save", { ...data, startsAt: date + 500 }, "admin");
+  const { event } = await call("studentView", { token });
+  assert.equal(event.startsAt, date);
+  assert.equal(event.status, "closed");
 });
 
 test("self-rating, incomplete ratings and duplicate submissions are rejected across sessions", async () => {
@@ -99,7 +123,9 @@ test("teacher access, bonus access and deadline are checked before saving grades
   await publish({ startsAt: now() + 1000, endsAt: now() + 2000 });
   await call("staff", { email: "teacher@example.test", teacher: true }, "admin");
   await call("staff", { email: "homeroom@example.test", homeroom: true }, "admin");
-  await assert.rejects(call("join", { name: "김가" }), { code: "failed-precondition" });
+  const preview = await call("join", { name: "김가" });
+  assert.equal(preview.event.status, "scheduled");
+  await assert.rejects(call("evaluate", { token: preview.token, target: "work-2", ratings: grades() }), { code: "failed-precondition" });
   advance(1000);
   const { token } = await call("join", { name: "한나" });
   await assert.rejects(call("evaluate", { target: "work-1", ratings: grades() }, "homeroom"), { code: "permission-denied" });

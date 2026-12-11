@@ -19,6 +19,10 @@
   max-width: 58%;
 }
 
+.portfolio-entry {
+  margin-top: 18px;
+}
+
 .hero-logo {
   position: absolute;
   right: 3%;

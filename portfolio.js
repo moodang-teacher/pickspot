@@ -3,12 +3,12 @@ import { criteria, isPortfolioImage, levels, portfolioNames, portfolioStates } f
 import { escapeHtml, managementForm, renderHomeroom, renderOperations } from "./portfolio-management.js";
 
 const params = new URLSearchParams(location.search);
-const id = params.get("id");
+let id = params.get("id");
 const staffMode = params.get("role") === "staff";
+const fromApp = !id && !staffMode;
 const root = document.querySelector("#portfolio-content");
 const message = document.querySelector("#portfolio-message");
 const roleLink = document.querySelector("#portfolio-role-link");
-const tokenKey = `pickspot:portfolio:${id}`;
 const date = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" });
 const tabs = { teacher: "작품 평가", homeroom: "성실도", admin: "운영·결과" };
 let overview;
@@ -21,6 +21,8 @@ let view = "list";
 let tab = null;
 let selected = null;
 let nameEntry = "";
+let foundEvents = [];
+let pendingIdentity;
 let needsNumber = false;
 let matchedName = null;
 let busy = false;
@@ -35,6 +37,7 @@ const imageTag = card => isPortfolioImage(card.imageUrl)
 const errorCode = (error, code) => error.code === `functions/${code}` || error.code === code;
 
 function savedToken(value) {
+  const tokenKey = `pickspot:portfolio:${id}`;
   try {
     if (value === undefined) return sessionStorage.getItem(tokenKey);
     if (value) sessionStorage.setItem(tokenKey, value);
@@ -51,6 +54,11 @@ function renderHeading() {
   status.textContent = portfolioStates[overview?.status] ?? "";
   status.className = `status-pill ${overview?.status === "open" ? "active" : "draft"}`;
   status.hidden = !overview;
+  roleLink.hidden = !id;
+  if (id) {
+    roleLink.href = linkFor(!staffMode);
+    roleLink.textContent = staffMode ? "학생 화면" : "교사·운영 로그인";
+  }
   for (const [selector, value] of [
     ["#portfolio-subtitle", overview?.title],
     ["#portfolio-description", overview?.description],
@@ -62,17 +70,32 @@ function renderHeading() {
   }
 }
 
+function studentFinder() {
+  return `<section class="portfolio-panel portfolio-narrow">
+    <h2 tabindex="-1">본인 이름으로 전시회 찾기</h2>
+    <form data-form="findEvents">
+      <label>이름<input name="name" maxlength="40" autocomplete="off" value="${escapeHtml(nameEntry)}" required></label>
+      <button class="admin-primary" type="submit">전시회 찾기</button>
+    </form>
+    ${foundEvents.length > 1 ? `<div class="portfolio-managed">
+      <h3>참여할 전시회를 선택하세요</h3>
+      ${foundEvents.map(event => `<button class="admin-secondary" type="button" data-event="${escapeHtml(event.id)}">${portfolioNames[event.label]}
+        ${event.title ? ` · ${escapeHtml(event.title)}` : ""} · ${portfolioStates[event.status]} ${date.format(event.startsAt)}</button>`).join("")}
+    </div>` : ""}
+  </section>`;
+}
+
 function studentLogin() {
   if (!overview) return `<p class="portfolio-empty">평가 행사 주소를 확인해주세요.</p>`;
-  if (overview.status !== "open") return `<section class="portfolio-panel portfolio-narrow"><h2>${portfolioStates[overview.status]}</h2>
-    <p class="portfolio-empty">${overview.status === "scheduled" ? "평가 시작 시각 이후에 참여할 수 있습니다." : "작품 평가와 성실도 추천이 마감되었습니다."}</p>
+  if (!["open", "scheduled"].includes(overview.status)) return `<section class="portfolio-panel portfolio-narrow"><h2>${portfolioStates[overview.status]}</h2>
+    <p class="portfolio-empty">작품 평가와 성실도 추천이 마감되었습니다.</p>
     <button class="admin-secondary" type="button" data-view="refresh">새로고침</button></section>`;
   return `<section class="portfolio-panel portfolio-narrow">
     <h2 tabindex="-1">본인 이름 확인</h2>
-    <p class="portfolio-small">현장에서 포트폴리오를 감상한 뒤 본인 이름으로 평가를 시작해 주세요.</p>
+    <p class="portfolio-small">${overview.status === "scheduled" ? "이름을 확인하면 전시자 카드를 볼 수 있습니다. 평가는 시작 시각 이후에 제출할 수 있습니다." : "현장에서 포트폴리오를 감상한 뒤 본인 이름으로 평가해 주세요."}</p>
     ${matchedName ? `<form data-form="join">
       <p><strong>${escapeHtml(matchedName)}</strong> 학생으로 참여합니다.</p>
-      <div class="portfolio-actions"><button class="admin-primary" type="submit">평가 시작</button><button class="admin-secondary" data-view="changeName" type="button">다시 입력</button></div>
+      <div class="portfolio-actions"><button class="admin-primary" type="submit">${overview.status === "scheduled" ? "전시 보기" : "평가 시작"}</button><button class="admin-secondary" data-view="changeName" type="button">다시 입력</button></div>
     </form>` : `<form data-form="match">
       <label>이름<input name="name" maxlength="40" autocomplete="off" value="${escapeHtml(nameEntry)}" required></label>
       ${needsNumber ? `<label>동명이인 구분용 출석번호<input name="number" inputmode="numeric" pattern="[0-9]+" maxlength="10" required></label>` : ""}
@@ -103,6 +126,7 @@ function cardList() {
       ${selfName ? `<button class="admin-secondary" type="button" data-view="${hasSubmitted ? "leave" : "changeName"}">${hasSubmitted ? "참여 종료" : "이름 다시 확인"}</button>` : ""}
     </div>
     ${!open ? `<p class="portfolio-empty">${portfolioStates[overview.status]} · 현재 평가를 제출할 수 없습니다.</p>` : ""}
+    ${overview.status === "scheduled" ? `<button class="admin-secondary" type="button" data-view="refresh">상태 새로고침</button>` : ""}
     ${!cards.length ? `<p class="portfolio-empty">평가할 전시자가 없습니다.</p>` : ""}
     <div class="portfolio-grid">${cards.map(card => `<article class="portfolio-card">
       ${imageTag(card)}
@@ -110,7 +134,7 @@ function cardList() {
       <strong class="portfolio-card-title">${escapeHtml(card.title)}</strong>
       <p>${escapeHtml(card.description)}</p>
       <button class="admin-secondary" type="button" data-view="evaluate" data-card="${escapeHtml(card.id)}"
-        ${!open || completed.has(card.id) ? "disabled" : ""}>${completed.has(card.id) ? "평가 완료" : open ? "평가하기" : "제출 종료"}</button>
+        ${!open || completed.has(card.id) ? "disabled" : ""}>${completed.has(card.id) ? "평가 완료" : open ? "평가하기" : overview.status === "scheduled" ? "시작 전" : "제출 종료"}</button>
     </article>`).join("")}</div>
   </section>
   ${selfName ? `<section class="portfolio-panel portfolio-split"><div><h2>성실도 추천</h2>
@@ -157,7 +181,7 @@ function participationContent() {
 function render() {
   renderHeading();
   if (!staffMode) {
-    root.innerHTML = participation ? participationContent() : studentLogin();
+    root.innerHTML = participation ? participationContent() : id ? studentLogin() : studentFinder();
     return;
   }
   if (!account) {
@@ -231,7 +255,34 @@ function openView(next) {
   root.querySelector("h2[tabindex]")?.focus();
 }
 
-let pendingIdentity;
+function replaceEventInUrl() {
+  const url = new URL(location.href);
+  if (id) url.searchParams.set("id", id);
+  else url.searchParams.delete("id");
+  history.replaceState(null, "", url);
+}
+
+async function confirmName() {
+  const data = await request("match", pendingIdentity);
+  needsNumber = Boolean(data.needsNumber);
+  matchedName = needsNumber ? null : `${data.name}${data.number ? ` (${data.number}번)` : ""}`;
+  render();
+  if (needsNumber) {
+    root.querySelector("[name=number]")?.focus();
+    report("같은 이름의 전시자가 있습니다. 본인의 출석번호를 입력해주세요.");
+  } else {
+    root.querySelector("[data-form=join] button")?.focus();
+  }
+}
+
+async function chooseEvent(event) {
+  id = event.id;
+  overview = event;
+  replaceEventInUrl();
+  pendingIdentity = { name: nameEntry, number: "" };
+  render();
+  await confirmName();
+}
 
 root.addEventListener("submit", event => {
   const form = event.target;
@@ -250,26 +301,24 @@ root.addEventListener("submit", event => {
       await signInPortfolioStaff(values.get("email"), values.get("password"));
       return;
     }
-    if (action === "match" || action === "join") {
-      if (action === "match") {
-        nameEntry = String(values.get("name")).trim();
-        pendingIdentity = { name: nameEntry, number: values.get("number") || "" };
-      }
-      const data = await request(action, pendingIdentity);
-      if (data.needsNumber) {
-        needsNumber = true;
-        matchedName = null;
-        render();
-        root.querySelector("[name=number]")?.focus();
-        report("같은 이름의 전시자가 있습니다. 본인의 출석번호를 입력해주세요.");
-      } else if (action === "match") {
-        matchedName = `${data.name}${data.number ? ` (${data.number}번)` : ""}`;
-        render();
-        root.querySelector("[data-form=join] button")?.focus();
-      } else {
-        apply(data);
-        root.querySelector("h2[tabindex]")?.focus();
-      }
+    if (action === "findEvents") {
+      nameEntry = String(values.get("name")).trim();
+      const { events } = await request(action, { name: nameEntry });
+      foundEvents = events;
+      if (events.length === 1) await chooseEvent(events[0]);
+      else render();
+      if (!events.length) report("이 이름으로 참여할 수 있는 전시회가 없습니다. 등록된 이름을 확인해주세요.");
+      return;
+    }
+    if (action === "match") {
+      nameEntry = String(values.get("name")).trim();
+      pendingIdentity = { name: nameEntry, number: values.get("number") || "" };
+      await confirmName();
+      return;
+    }
+    if (action === "join") {
+      apply(await request("join", pendingIdentity));
+      root.querySelector("h2[tabindex]")?.focus();
       return;
     }
     if (action === "evaluate" || action === "nominate") {
@@ -301,8 +350,11 @@ root.addEventListener("input", event => {
 root.addEventListener("click", event => {
   const button = event.target.closest("button");
   if (!button || busy) return;
-  const { view: next, card, tab: nextTab, manage, key } = button.dataset;
-  if (nextTab) {
+  const { view: next, card, tab: nextTab, manage, key, event: eventId } = button.dataset;
+  if (eventId) {
+    const event = foundEvents.find(item => item.id === eventId);
+    if (event) void run(() => chooseEvent(event), button);
+  } else if (nextTab) {
     tab = nextTab;
     openView("list");
   } else if (next === "evaluate" || next === "nominate" || next === "list") {
@@ -317,6 +369,12 @@ root.addEventListener("click", event => {
     matchedName = null;
     needsNumber = false;
     pendingIdentity = null;
+    if (fromApp) {
+      id = null;
+      overview = null;
+      foundEvents = [];
+      replaceEventInUrl();
+    }
     report("");
     openView("list");
   } else if (next === "refresh" || manage === "refresh") {
@@ -328,8 +386,8 @@ root.addEventListener("click", event => {
     void run(signOutAdmin, button);
   } else if (manage === "print") {
     window.print();
-  } else if (manage === "copyStudent" || manage === "copyStaff") {
-    const url = linkFor(manage === "copyStaff");
+  } else if (manage === "copyStaff") {
+    const url = linkFor(true);
     void run(async () => {
       try { await navigator.clipboard.writeText(url); report("행사 주소를 복사했습니다."); }
       catch { report(url); }
@@ -348,12 +406,11 @@ root.addEventListener("click", event => {
   }
 });
 
-if (!validId) {
+if (fromApp) {
+  render();
+} else if (!validId) {
   root.innerHTML = `<p class="portfolio-empty">유효한 평가 행사 주소로 접속해주세요.</p>`;
 } else {
-  roleLink.hidden = false;
-  roleLink.href = linkFor(!staffMode);
-  roleLink.textContent = staffMode ? "학생 화면" : "교사·운영 로그인";
   if (staffMode) {
     try {
       await onPortfolioStaffState(async user => {
