@@ -51,6 +51,20 @@
   font-weight: 800;
   text-underline-offset: 3px;
 }
+.portfolio-exit { justify-content: flex-end; text-align: right; }
+.portfolio-exit p { margin: 0; }
+.portfolio-confirmation {
+  width: min(420px, calc(100% - 36px));
+  padding: clamp(18px, 5vw, 26px);
+  border: 1px solid #ffffff36;
+  border-radius: 14px;
+  background: #1b2741;
+  color: #f8f8f4;
+}
+.portfolio-confirmation::backdrop { background: #080d1bcc; }
+.portfolio-confirmation h2 { margin: 0 0 10px; font-size: 23px; letter-spacing: -.05em; }
+.portfolio-confirmation p { margin: 0 0 22px; color: #dbe4f1; line-height: 1.55; }
+.portfolio-confirmation .portfolio-actions { justify-content: flex-end; }
 .portfolio-progress { color: #dbe4f1; }
 .portfolio-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 14px; }
 .portfolio-card {

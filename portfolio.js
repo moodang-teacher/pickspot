@@ -9,6 +9,7 @@ const fromApp = !id && !staffMode;
 const root = document.querySelector("#portfolio-content");
 const message = document.querySelector("#portfolio-message");
 const roleLink = document.querySelector("#portfolio-role-link");
+const leaveDialog = document.querySelector("#portfolio-leave-dialog");
 const date = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" });
 const tabs = { teacher: "작품 평가", homeroom: "성실도", admin: "운영·결과" };
 let overview;
@@ -124,7 +125,7 @@ function cardList() {
       <div><h2 tabindex="-1">평가할 전시자</h2>
         <p class="portfolio-progress">${selfName ? `${escapeHtml(selfName)} · ` : ""}평가 완료 ${done.length}명 / 대상 ${cards.length}명</p>
       </div>
-      ${selfName ? `<button class="admin-secondary" type="button" data-view="${hasSubmitted ? "leave" : "changeName"}">${hasSubmitted ? "참여 종료" : "이름 다시 확인"}</button>` : ""}
+      ${selfName && !hasSubmitted ? `<button class="admin-secondary" type="button" data-view="changeName">이름 다시 확인</button>` : ""}
     </div>
     ${!open ? `<p class="portfolio-empty">${portfolioStates[overview.status]} · 현재 평가를 제출할 수 없습니다.</p>` : ""}
     ${overview.status === "scheduled" ? `<button class="admin-secondary" type="button" data-view="refresh">상태 새로고침</button>` : ""}
@@ -144,7 +145,11 @@ function cardList() {
       : `<strong>${displayName(nominee)}</strong>`}`
       : nominated ? "추천을 제출했습니다." : "교육과정 동안 꾸준히 노력한 학생을 한 명 추천할 수 있습니다."}</p></div>
     ${open && !nominated && cards.length ? `<button class="admin-secondary" type="button" data-view="nominate">추천하기</button>` : ""}
-  </section>` : ""}`;
+  </section>` : ""}
+  ${selfName && hasSubmitted ? `<div class="portfolio-actions portfolio-exit">
+    <p class="portfolio-small">모든 평가와 추천을 완료한 후 참여 종료를 눌러주세요.</p>
+    <button class="admin-secondary" type="button" data-view="leave">참여 종료</button>
+  </div>` : ""}`;
 }
 
 function evaluationForm() {
@@ -269,6 +274,29 @@ function replaceEventInUrl() {
   history.replaceState(null, "", url);
 }
 
+function leaveStudent() {
+  token = null;
+  savedToken(null);
+  participation = null;
+  nameEntry = "";
+  matchedName = null;
+  needsNumber = false;
+  pendingIdentity = null;
+  if (fromApp) {
+    id = null;
+    overview = null;
+    foundEvents = [];
+    replaceEventInUrl();
+  }
+  report("");
+  openView("list");
+}
+
+leaveDialog.addEventListener("close", () => {
+  leaveDialog.removeAttribute("data-update-lock");
+  if (leaveDialog.returnValue === "confirm") leaveStudent();
+});
+
 async function confirmName() {
   const data = await request("match", pendingIdentity);
   needsNumber = Boolean(data.needsNumber);
@@ -381,22 +409,12 @@ root.addEventListener("click", event => {
     selected = card || null;
     report("");
     openView(next);
-  } else if (next === "leave" || next === "changeName") {
-    token = null;
-    savedToken(null);
-    participation = null;
-    nameEntry = "";
-    matchedName = null;
-    needsNumber = false;
-    pendingIdentity = null;
-    if (fromApp) {
-      id = null;
-      overview = null;
-      foundEvents = [];
-      replaceEventInUrl();
-    }
-    report("");
-    openView("list");
+  } else if (next === "leave") {
+    leaveDialog.returnValue = "";
+    leaveDialog.showModal();
+    leaveDialog.setAttribute("data-update-lock", "");
+  } else if (next === "changeName") {
+    leaveStudent();
   } else if (next === "refresh" || manage === "refresh") {
     void run(async () => {
       if (staffMode) apply(await request("staffView"));
