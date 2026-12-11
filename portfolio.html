@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10172e">
+  <meta name="robots" content="noindex">
+  <title>포트폴리오전시회 | PickSpot</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/favicon-48.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="admin.css">
+  <link rel="stylesheet" href="brand.css">
+  <link rel="stylesheet" href="portfolio.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="site-header">
+      <a class="brand" href="index.html" aria-label="PickSpot 홈"><img class="brand-icon" src="assets/pickspot_logo.webp" width="96" height="96" alt=""><span class="brand-name">PickSpot</span></a>
+      <a class="admin-home" id="portfolio-role-link" hidden></a>
+    </header>
+    <main class="portfolio-main">
+      <header class="portfolio-heading">
+        <span class="status-pill" id="portfolio-status" hidden></span>
+        <h1 id="portfolio-title">포트폴리오전시회</h1>
+        <p class="portfolio-subtitle" id="portfolio-subtitle" hidden></p>
+        <p class="portfolio-description" id="portfolio-description" hidden></p>
+        <p class="portfolio-period" id="portfolio-period" hidden></p>
+      </header>
+      <p class="portfolio-message" id="portfolio-message" role="status"></p>
+      <div id="portfolio-content"><p class="portfolio-empty">평가 행사를 불러오는 중입니다.</p></div>
+    </main>
+  </div>
+  <script type="module" src="portfolio.js"></script>
+  <script type="module" src="update.js"></script>
+</body>
+</html>

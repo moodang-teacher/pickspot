@@ -20,7 +20,7 @@ document.addEventListener("pickspot:editor-clean", () => {
 });
 
 function busyVoting() {
-  return Boolean(document.querySelector("#vote-confirm-dialog:not([hidden])")) ||
+  return Boolean(document.querySelector("#vote-confirm-dialog:not([hidden]), [data-update-lock]")) ||
     [...document.querySelectorAll(".button-label")].some(label => label.textContent.includes("투표를 반영하고 있습니다"));
 }
 

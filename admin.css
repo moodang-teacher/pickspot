@@ -4,3 +4,7 @@
 .admin-home,.admin-primary,.admin-secondary,.admin-event-actions button,.admin-event-actions a,.clear-image{display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .admin-home .lucide-icon,.admin-event-actions .lucide-icon{width:14px;height:14px}
 .clear-image .lucide-icon{width:18px;height:18px}
+form select{width:100%;padding:12px;border:1px solid #5a6780;border-radius:7px;background:#101a31;color:#fff;font:inherit}
+form select:focus-visible{outline:2px solid #ffc72c;outline-offset:1px}
+#exhibition-form [hidden]{display:none}
+.work-field-grid .portfolio-field{grid-column:auto}

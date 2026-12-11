@@ -22,6 +22,10 @@
         ".validate": "newData.child('status').val() === 'draft' && newData.child('createdAt').isNumber()"
       }
     },
+    "portfolioExhibitions": {
+      ".read": false,
+      ".write": false
+    },
     "voteCounts": {
       ".read": true,
       "$exhibitionId": {

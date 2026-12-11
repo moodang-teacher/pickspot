@@ -3,7 +3,22 @@ import { firebaseConfig } from "./firebase-config.js";
 export const isDemo = !firebaseConfig.apiKey || !firebaseConfig.databaseURL || !firebaseConfig.projectId;
 const DEMO_KEY = "contest-hunters-demo-v1";
 const sdkVersion = "12.19.0";
-let firebase;
+let firebaseLoading;
+let authLoading;
+const localEmulators = ["localhost", "127.0.0.1"].includes(location.hostname) && (() => {
+  const parameter = new URLSearchParams(location.search).get("emulator");
+  try {
+    if (parameter === "1") sessionStorage.setItem("pickspot:emulators", "1");
+    if (parameter === "0") sessionStorage.removeItem("pickspot:emulators");
+    return sessionStorage.getItem("pickspot:emulators") === "1";
+  } catch { return parameter === "1"; }
+})();
+const connection = localEmulators ? {
+  apiKey: "demo-pickspot-key",
+  projectId: "demo-pickspot",
+  authDomain: "demo-pickspot.firebaseapp.com",
+  databaseURL: "https://demo-pickspot-default-rtdb.firebaseio.com",
+} : firebaseConfig;
 
 const demoSeed = {
   drafts: {},
@@ -60,22 +75,26 @@ function watchDemo(read, callback) {
   return () => { window.removeEventListener("storage", listener); window.removeEventListener("demo-data-change", listener); };
 }
 async function getFirebase() {
-  if (firebase) return firebase;
-  const [appSdk, dbSdk] = await Promise.all([
+  firebaseLoading ??= Promise.all([
     import(`https://www.gstatic.com/firebasejs/${sdkVersion}/firebase-app.js`),
-    import(`https://www.gstatic.com/firebasejs/${sdkVersion}/firebase-database.js`)
-  ]);
-  const app = appSdk.initializeApp(firebaseConfig);
-  firebase = { app, db: dbSdk.getDatabase(app), dbSdk };
-  return firebase;
+    import(`https://www.gstatic.com/firebasejs/${sdkVersion}/firebase-database.js`),
+  ]).then(([appSdk, dbSdk]) => {
+    const app = appSdk.initializeApp(connection);
+    const db = dbSdk.getDatabase(app);
+    if (localEmulators) dbSdk.connectDatabaseEmulator(db, "127.0.0.1", 9000);
+    return { app, db, dbSdk };
+  }).catch(error => { firebaseLoading = null; throw error; });
+  return firebaseLoading;
 }
 async function getFirebaseAuth() {
-  const service = await getFirebase();
-  if (!service.authSdk) {
-    service.authSdk = await import(`https://www.gstatic.com/firebasejs/${sdkVersion}/firebase-auth.js`);
-    service.auth = service.authSdk.getAuth(service.app);
-  }
-  return service;
+  authLoading ??= Promise.all([getFirebase(), import(`https://www.gstatic.com/firebasejs/${sdkVersion}/firebase-auth.js`)])
+    .then(([service, authSdk]) => {
+      service.authSdk = authSdk;
+      service.auth = authSdk.getAuth(service.app);
+      if (localEmulators) authSdk.connectAuthEmulator(service.auth, "http://127.0.0.1:9099", { disableWarnings: true });
+      return service;
+    }).catch(error => { authLoading = null; throw error; });
+  return authLoading;
 }
 
 export async function subscribeExhibitions(callback, onError) {
@@ -151,6 +170,31 @@ export async function signOutAdmin() {
   if (isDemo) return;
   const { auth, authSdk } = await getFirebaseAuth();
   await authSdk.signOut(auth);
+}
+
+export async function onPortfolioStaffState(callback) {
+  const { auth, authSdk } = await getFirebaseAuth();
+  return authSdk.onAuthStateChanged(auth, callback);
+}
+
+export async function signInPortfolioStaff(email, password) {
+  const { auth, authSdk } = await getFirebaseAuth();
+  await authSdk.signInWithEmailAndPassword(auth, email, password);
+}
+
+export async function portfolioRequest(action, data = {}) {
+  if (isDemo) throw new Error("포트폴리오전시회 평가에는 Firebase 연결이 필요합니다.");
+  const service = await getFirebaseAuth();
+  if (!service.portfolioCallable) {
+    const functionsSdk = await import(`https://www.gstatic.com/firebasejs/${sdkVersion}/firebase-functions.js`);
+    if (!service.portfolioCallable) {
+      const functions = functionsSdk.getFunctions(service.app, "asia-southeast1");
+      if (localEmulators) functionsSdk.connectFunctionsEmulator(functions, "127.0.0.1", 5001);
+      service.portfolioCallable = functionsSdk.httpsCallable(functions, "portfolio");
+    }
+  }
+  const result = await service.portfolioCallable({ ...data, action });
+  return result.data;
 }
 export async function createExhibition(exhibition) {
   if (isDemo) {

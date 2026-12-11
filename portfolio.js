@@ -1,0 +1,388 @@
+import { onPortfolioStaffState, portfolioRequest, signInPortfolioStaff, signOutAdmin } from "./data.js";
+import { criteria, isPortfolioImage, levels, portfolioNames, portfolioStates } from "./functions/rubric.js";
+import { escapeHtml, managementForm, renderHomeroom, renderOperations } from "./portfolio-management.js";
+
+const params = new URLSearchParams(location.search);
+const id = params.get("id");
+const staffMode = params.get("role") === "staff";
+const root = document.querySelector("#portfolio-content");
+const message = document.querySelector("#portfolio-message");
+const roleLink = document.querySelector("#portfolio-role-link");
+const tokenKey = `pickspot:portfolio:${id}`;
+const date = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" });
+const tabs = { teacher: "작품 평가", homeroom: "성실도", admin: "운영·결과" };
+let overview;
+let participation;
+let staffView;
+let token;
+let account;
+let accountRevision = 0;
+let view = "list";
+let tab = null;
+let selected = null;
+let nameEntry = "";
+let needsNumber = false;
+let matchedName = null;
+let busy = false;
+
+const report = text => { message.textContent = text; };
+const request = (action, data = {}) => portfolioRequest(action, { ...data, id });
+const validId = typeof id === "string" && /^[A-Za-z0-9_-]{8,64}$/u.test(id);
+const linkFor = staff => new URL(`portfolio.html?id=${encodeURIComponent(id)}${staff ? "&role=staff" : ""}`, location.href).href;
+const displayName = card => escapeHtml(`${card.name}${card.number ? ` (${card.number}번)` : ""}`);
+const imageTag = card => isPortfolioImage(card.imageUrl)
+  ? `<img src="${escapeHtml(card.imageUrl)}" alt="" loading="lazy" decoding="async">` : "";
+const errorCode = (error, code) => error.code === `functions/${code}` || error.code === code;
+
+function savedToken(value) {
+  try {
+    if (value === undefined) return sessionStorage.getItem(tokenKey);
+    if (value) sessionStorage.setItem(tokenKey, value);
+    else sessionStorage.removeItem(tokenKey);
+  } catch { /* Participation can continue in this page with storage disabled. */ }
+  return null;
+}
+
+function renderHeading() {
+  const label = portfolioNames[overview?.label ?? "portfolio"];
+  document.title = `${label} | PickSpot`;
+  document.querySelector("#portfolio-title").textContent = label;
+  const status = document.querySelector("#portfolio-status");
+  status.textContent = portfolioStates[overview?.status] ?? "";
+  status.className = `status-pill ${overview?.status === "open" ? "active" : "draft"}`;
+  status.hidden = !overview;
+  for (const [selector, value] of [
+    ["#portfolio-subtitle", overview?.title],
+    ["#portfolio-description", overview?.description],
+    ["#portfolio-period", [overview?.startsAt && date.format(overview.startsAt), overview?.endsAt && date.format(overview.endsAt)].filter(Boolean).join(" ~ ")],
+  ]) {
+    const element = document.querySelector(selector);
+    element.textContent = value ?? "";
+    element.hidden = !value;
+  }
+}
+
+function studentLogin() {
+  if (!overview) return `<p class="portfolio-empty">평가 행사 주소를 확인해주세요.</p>`;
+  if (overview.status !== "open") return `<section class="portfolio-panel portfolio-narrow"><h2>${portfolioStates[overview.status]}</h2>
+    <p class="portfolio-empty">${overview.status === "scheduled" ? "평가 시작 시각 이후에 참여할 수 있습니다." : "작품 평가와 성실도 추천이 마감되었습니다."}</p>
+    <button class="admin-secondary" type="button" data-view="refresh">새로고침</button></section>`;
+  return `<section class="portfolio-panel portfolio-narrow">
+    <h2 tabindex="-1">본인 이름 확인</h2>
+    <p class="portfolio-small">현장에서 포트폴리오를 감상한 뒤 본인 이름으로 평가를 시작해 주세요.</p>
+    ${matchedName ? `<form data-form="join">
+      <p><strong>${escapeHtml(matchedName)}</strong> 학생으로 참여합니다.</p>
+      <div class="portfolio-actions"><button class="admin-primary" type="submit">평가 시작</button><button class="admin-secondary" data-view="changeName" type="button">다시 입력</button></div>
+    </form>` : `<form data-form="match">
+      <label>이름<input name="name" maxlength="40" autocomplete="off" value="${escapeHtml(nameEntry)}" required></label>
+      ${needsNumber ? `<label>동명이인 구분용 출석번호<input name="number" inputmode="numeric" pattern="[0-9]+" maxlength="10" required></label>` : ""}
+      <button class="admin-primary" type="submit">이름 확인</button>
+    </form>`}
+  </section>`;
+}
+
+function staffLogin() {
+  return `<section class="portfolio-panel portfolio-narrow"><h2>교사·운영 로그인</h2>
+    <form data-form="login">
+      <label>이메일<input type="email" name="email" autocomplete="username" required></label>
+      <label>비밀번호<input type="password" name="password" autocomplete="current-password" required></label>
+      <button class="admin-primary" type="submit">로그인</button>
+    </form></section>`;
+}
+
+function cardList() {
+  const { cards, done, nominated, selfName } = participation;
+  const completed = new Set(done);
+  const open = overview.status === "open";
+  const hasSubmitted = done.length || nominated;
+  return `<section class="portfolio-panel">
+    <div class="portfolio-split">
+      <div><h2 tabindex="-1">평가할 전시자</h2>
+        <p class="portfolio-progress">${selfName ? `${escapeHtml(selfName)} · ` : ""}평가 완료 ${done.length}명 / 대상 ${cards.length}명</p>
+      </div>
+      ${selfName ? `<button class="admin-secondary" type="button" data-view="${hasSubmitted ? "leave" : "changeName"}">${hasSubmitted ? "참여 종료" : "이름 다시 확인"}</button>` : ""}
+    </div>
+    ${!open ? `<p class="portfolio-empty">${portfolioStates[overview.status]} · 현재 평가를 제출할 수 없습니다.</p>` : ""}
+    ${!cards.length ? `<p class="portfolio-empty">평가할 전시자가 없습니다.</p>` : ""}
+    <div class="portfolio-grid">${cards.map(card => `<article class="portfolio-card">
+      ${imageTag(card)}
+      <h3>${displayName(card)}</h3>
+      <strong class="portfolio-card-title">${escapeHtml(card.title)}</strong>
+      <p>${escapeHtml(card.description)}</p>
+      <button class="admin-secondary" type="button" data-view="evaluate" data-card="${escapeHtml(card.id)}"
+        ${!open || completed.has(card.id) ? "disabled" : ""}>${completed.has(card.id) ? "평가 완료" : open ? "평가하기" : "제출 종료"}</button>
+    </article>`).join("")}</div>
+  </section>
+  ${selfName ? `<section class="portfolio-panel portfolio-split"><div><h2>성실도 추천</h2>
+    <p class="portfolio-small">${nominated ? "추천을 제출했습니다." : "교육과정 동안 꾸준히 노력한 학생을 한 명 추천할 수 있습니다."}</p></div>
+    ${open && !nominated && cards.length ? `<button class="admin-secondary" type="button" data-view="nominate">추천하기</button>` : ""}
+  </section>` : ""}`;
+}
+
+function evaluationForm() {
+  const card = participation.cards.find(item => item.id === selected);
+  if (!card) return cardList();
+  return `<section class="portfolio-panel" data-update-lock>
+    <button class="portfolio-link" type="button" data-view="list">전시자 목록</button>
+    <div class="portfolio-target">${imageTag(card)}<div><h2 tabindex="-1">${displayName(card)} 평가</h2><p>${escapeHtml(card.title)}</p></div></div>
+    <form class="portfolio-rubric" data-form="evaluate">
+      ${criteria.map(({ id: key, label, description }) => `<fieldset>
+        <legend>${label}</legend><p>${description}</p>
+        <div class="portfolio-options">${levels.map(level => `<label><input type="radio" name="${key}" value="${level.value}" required><span>${level.label}</span></label>`).join("")}</div>
+      </fieldset>`).join("")}
+      <button class="admin-primary" type="submit" disabled>평가 제출</button>
+    </form>
+  </section>`;
+}
+
+function nominationForm() {
+  return `<section class="portfolio-panel portfolio-narrow" data-update-lock>
+    <button class="portfolio-link" type="button" data-view="list">전시자 목록</button>
+    <h2 tabindex="-1">성실도 추천</h2>
+    <p>우리 반에서 교육과정 동안 가장 꾸준하고 성실하게 노력한 학생은 누구인가요?</p>
+    <form data-form="nominate">
+      <label>추천할 학생<select name="target" required><option value="">한 명 선택</option>
+        ${participation.cards.map(card => `<option value="${escapeHtml(card.id)}">${displayName(card)}</option>`).join("")}</select></label>
+      <button class="admin-primary" type="submit">추천 제출</button>
+    </form>
+  </section>`;
+}
+
+function participationContent() {
+  if (view === "evaluate") return evaluationForm();
+  if (view === "nominate") return nominationForm();
+  return cardList();
+}
+
+function render() {
+  renderHeading();
+  if (!staffMode) {
+    root.innerHTML = participation ? participationContent() : studentLogin();
+    return;
+  }
+  if (!account) {
+    root.innerHTML = staffLogin();
+    return;
+  }
+  if (!staffView) {
+    root.innerHTML = `<section class="portfolio-panel portfolio-actions">
+      <button class="admin-secondary" data-view="refresh" type="button">다시 불러오기</button>
+      <button class="admin-secondary" data-view="signOut" type="button">로그아웃</button>
+    </section>`;
+    return;
+  }
+  const allowed = Object.keys(tabs).filter(key => staffView.permissions[key]);
+  if (!allowed.includes(tab)) tab = allowed.includes("admin") ? "admin" : allowed[0];
+  root.innerHTML = `<nav class="portfolio-tabs portfolio-print-hide" aria-label="평가 업무">
+    ${allowed.map(key => `<button class="admin-secondary" type="button" data-tab="${key}" aria-pressed="${tab === key}">${tabs[key]}</button>`).join("")}
+    <button class="admin-secondary" data-view="signOut" type="button">로그아웃</button>
+  </nav>${tab === "admin" ? renderOperations(staffView, linkFor(false), linkFor(true))
+    : tab === "homeroom" ? renderHomeroom(staffView) : participationContent()}`;
+}
+
+function apply(data) {
+  if (staffMode && !account) return;
+  overview = data.event;
+  participation = data.participation;
+  if (staffMode) staffView = data;
+  view = "list";
+  selected = null;
+  if (data.token) {
+    token = data.token;
+    savedToken(token);
+  }
+  render();
+}
+
+async function loadStudent() {
+  if (token) {
+    try {
+      apply(await request("studentView", { token }));
+      return;
+    } catch (error) {
+      if (!errorCode(error, "unauthenticated")) throw error;
+      token = null;
+      savedToken(null);
+      participation = null;
+    }
+  }
+  apply(await request("overview"));
+}
+
+async function run(task, button) {
+  if (busy) return;
+  busy = true;
+  root.setAttribute("data-update-lock", "");
+  if (button) button.disabled = true;
+  report("");
+  try { await task(); }
+  catch (error) {
+    report(error.message || "변경 사항을 처리하지 못했습니다. 다시 시도해주세요.");
+  } finally {
+    if (button) button.disabled = false;
+    busy = false;
+    root.removeAttribute("data-update-lock");
+  }
+}
+
+function openView(next) {
+  view = next;
+  render();
+  root.querySelector("h2[tabindex]")?.focus();
+}
+
+let pendingIdentity;
+
+root.addEventListener("submit", event => {
+  const form = event.target;
+  event.preventDefault();
+  const values = new FormData(form);
+  void run(async () => {
+    if (form.dataset.operation) {
+      const { action, ...payload } = managementForm(form);
+      if (action === "correct" && !window.confirm("선택한 학생 이름의 해당 제출을 취소할까요?")) return;
+      apply(await request(action, payload));
+      report(action === "correct" ? "해당 제출을 취소했습니다." : "저장했습니다.");
+      return;
+    }
+    const action = form.dataset.form;
+    if (action === "login") {
+      await signInPortfolioStaff(values.get("email"), values.get("password"));
+      return;
+    }
+    if (action === "match" || action === "join") {
+      if (action === "match") {
+        nameEntry = String(values.get("name")).trim();
+        pendingIdentity = { name: nameEntry, number: values.get("number") || "" };
+      }
+      const data = await request(action, pendingIdentity);
+      if (data.needsNumber) {
+        needsNumber = true;
+        matchedName = null;
+        render();
+        root.querySelector("[name=number]")?.focus();
+        report("같은 이름의 전시자가 있습니다. 본인의 출석번호를 입력해주세요.");
+      } else if (action === "match") {
+        matchedName = `${data.name}${data.number ? ` (${data.number}번)` : ""}`;
+        render();
+        root.querySelector("[data-form=join] button")?.focus();
+      } else {
+        apply(data);
+        root.querySelector("h2[tabindex]")?.focus();
+      }
+      return;
+    }
+    if (action === "evaluate" || action === "nominate") {
+      const payload = action === "evaluate"
+        ? { target: selected, ratings: Object.fromEntries(criteria.map(criterion => [criterion.id, Number(values.get(criterion.id))])) }
+        : { target: values.get("target") };
+      if (!staffMode) payload.token = token;
+      try {
+        apply(await request(action, payload));
+        report(action === "evaluate" ? "평가를 제출했습니다." : "성실도 추천을 제출했습니다.");
+        root.querySelector("h2[tabindex]")?.focus();
+      } catch (error) {
+        if (errorCode(error, "already-exists") || errorCode(error, "failed-precondition") || errorCode(error, "unauthenticated")) {
+          if (staffMode) apply(await request("staffView"));
+          else await loadStudent();
+        }
+        throw error;
+      }
+    }
+  }, event.submitter);
+});
+
+root.addEventListener("input", event => {
+  const form = event.target.closest("[data-form=evaluate]");
+  if (!form) return;
+  form.querySelector("button[type=submit]").disabled = form.querySelectorAll("input:checked").length !== criteria.length;
+});
+
+root.addEventListener("click", event => {
+  const button = event.target.closest("button");
+  if (!button || busy) return;
+  const { view: next, card, tab: nextTab, manage, key } = button.dataset;
+  if (nextTab) {
+    tab = nextTab;
+    openView("list");
+  } else if (next === "evaluate" || next === "nominate" || next === "list") {
+    selected = card || null;
+    report("");
+    openView(next);
+  } else if (next === "leave" || next === "changeName") {
+    token = null;
+    savedToken(null);
+    participation = null;
+    nameEntry = "";
+    matchedName = null;
+    needsNumber = false;
+    pendingIdentity = null;
+    report("");
+    openView("list");
+  } else if (next === "refresh" || manage === "refresh") {
+    void run(async () => {
+      if (staffMode) apply(await request("staffView"));
+      else await loadStudent();
+    }, button);
+  } else if (next === "signOut") {
+    void run(signOutAdmin, button);
+  } else if (manage === "print") {
+    window.print();
+  } else if (manage === "copyStudent" || manage === "copyStaff") {
+    const url = linkFor(manage === "copyStaff");
+    void run(async () => {
+      try { await navigator.clipboard.writeText(url); report("행사 주소를 복사했습니다."); }
+      catch { report(url); }
+    }, button);
+  } else if (manage) {
+    const confirmation = {
+      close: "지금 평가를 마감할까요? 이후 작품 평가와 추천 제출이 종료됩니다.",
+      finalize: "현재 점수와 시상 결과를 최종 확정할까요?",
+      removeStaff: "선택한 교사 계정의 행사 권한을 해제할까요?",
+    };
+    if (!confirmation[manage] || !window.confirm(confirmation[manage])) return;
+    void run(async () => {
+      apply(await request(manage, { key: key || null }));
+      report(manage === "finalize" ? "평가 결과를 확정했습니다." : "저장했습니다.");
+    }, button);
+  }
+});
+
+if (!validId) {
+  root.innerHTML = `<p class="portfolio-empty">유효한 평가 행사 주소로 접속해주세요.</p>`;
+} else {
+  roleLink.hidden = false;
+  roleLink.href = linkFor(!staffMode);
+  roleLink.textContent = staffMode ? "학생 화면" : "교사·운영 로그인";
+  if (staffMode) {
+    try {
+      await onPortfolioStaffState(async user => {
+        const revision = ++accountRevision;
+        account = user;
+        staffView = null;
+        participation = null;
+        overview = null;
+        tab = null;
+        view = "list";
+        render();
+        if (!user) return;
+        try {
+          const data = await request("staffView");
+          if (revision === accountRevision) apply(data);
+        } catch (error) {
+          if (revision === accountRevision) {
+            render();
+            report(error.message);
+          }
+        }
+      });
+    } catch (error) { report(error.message); }
+  } else {
+    token = savedToken();
+    try { await loadStudent(); }
+    catch (error) {
+      root.innerHTML = `<button class="admin-secondary" type="button" data-view="refresh">다시 불러오기</button>`;
+      report(error.message);
+    }
+  }
+}
