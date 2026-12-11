@@ -91,6 +91,17 @@
 .portfolio-card .portfolio-card-title { font-size: 14px; color: #d6dfec; }
 .portfolio-card p { color: #aebdd0; font-size: 13px; white-space: pre-line; overflow-wrap: anywhere; }
 .portfolio-card button { margin-top: auto; }
+.portfolio-card-completed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+  margin-top: auto;
+  color: #aee4c0;
+  font-size: 13px;
+  font-weight: 800;
+}
+.portfolio-card-completed .lucide-icon { width: 16px; height: 16px; }
 .portfolio-target {
   display: grid;
   grid-template-columns: minmax(70px, 120px) 1fr;

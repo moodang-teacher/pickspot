@@ -1,5 +1,6 @@
 import { onPortfolioStaffState, portfolioRequest, signInPortfolioStaff, signOutAdmin } from "./data.js";
 import { criteria, isPortfolioImage, levels, portfolioNames, portfolioStates } from "./functions/rubric.js";
+import { icon } from "./icons.js";
 import { escapeHtml, managementForm, renderHomeroom, renderOperations } from "./portfolio-management.js";
 
 const params = new URLSearchParams(location.search);
@@ -138,8 +139,9 @@ function cardList() {
       <h3>${displayName(card)}</h3>
       <strong class="portfolio-card-title">${escapeHtml(card.title)}</strong>
       <p>${escapeHtml(card.description)}</p>
-      <button class="admin-secondary" type="button" data-view="evaluate" data-card="${escapeHtml(card.id)}"
-        ${!open || completed.has(card.id) ? "disabled" : ""}>${completed.has(card.id) ? "평가 완료" : open ? "평가하기" : overview.status === "scheduled" ? "시작 전" : "제출 종료"}</button>
+      ${completed.has(card.id) ? `<span class="portfolio-card-completed">${icon("circle-check")}평가 완료</span>`
+        : `<button class="admin-secondary" type="button" data-view="evaluate" data-card="${escapeHtml(card.id)}"
+          ${!open ? "disabled" : ""}>${open ? "평가하기" : overview.status === "scheduled" ? "시작 전" : "제출 종료"}</button>`}
     </article>`).join("")}</div>` : ""}
   </section>
   ${selfName ? `<section class="portfolio-panel portfolio-split"><div><h2>성실도 추천</h2>
