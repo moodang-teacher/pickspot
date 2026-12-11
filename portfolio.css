@@ -51,8 +51,9 @@
   font-weight: 800;
   text-underline-offset: 3px;
 }
-.portfolio-exit { justify-content: flex-end; text-align: right; }
+.portfolio-exit { display: grid; gap: 12px; margin-top: 26px; text-align: center; }
 .portfolio-exit p { margin: 0; }
+.portfolio-exit button { min-height: 56px; border-radius: 10px; font-size: 16px; }
 .portfolio-confirmation {
   width: min(420px, calc(100% - 36px));
   padding: clamp(18px, 5vw, 26px);

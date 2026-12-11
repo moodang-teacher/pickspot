@@ -146,9 +146,9 @@ function cardList() {
       : nominated ? "추천을 제출했습니다." : "교육과정 동안 꾸준히 노력한 학생을 한 명 추천할 수 있습니다."}</p></div>
     ${open && !nominated && cards.length ? `<button class="admin-secondary" type="button" data-view="nominate">추천하기</button>` : ""}
   </section>` : ""}
-  ${selfName && hasSubmitted ? `<div class="portfolio-actions portfolio-exit">
+  ${selfName && hasSubmitted ? `<div class="portfolio-exit">
     <p class="portfolio-small">모든 평가와 추천을 완료한 후 참여 종료를 눌러주세요.</p>
-    <button class="admin-secondary" type="button" data-view="leave">참여 종료</button>
+    <button class="admin-primary" type="button" data-view="leave">참여 종료</button>
   </div>` : ""}`;
 }
 
