@@ -80,18 +80,15 @@ export function renderOperations(view, studentUrl, staffUrl) {
   const finalized = view.event.status === "finalized";
   const staff = view.staff ?? [];
   return `<section class="portfolio-panel">
-    <div class="portfolio-split">
-      <div><h2>평가 운영</h2><p class="portfolio-small">학생은 PickSpot의 포트폴리오전시회에서 본인 이름으로 참여합니다.</p></div>
-      <div class="portfolio-actions">
-        <a class="admin-secondary" href="admin.html">행사 설정</a>
-        ${actionButton("refresh", "새로고침")}
-        ${["scheduled", "open"].includes(view.event.status) ? actionButton("close", "평가 마감") : ""}
-      </div>
-    </div>
+    <h2>평가 운영</h2>
+    <p class="portfolio-small">학생은 PickSpot의 포트폴리오전시회에서 본인 이름으로 참여합니다.</p>
     <div class="portfolio-actions">
       ${published ? `<a class="admin-secondary" href="${studentUrl}">학생 화면</a>` : ""}
       <a class="admin-secondary" href="${staffUrl}">작품 평가 열기</a>
       ${actionButton("copyStaff", "교사 주소 복사")}
+      <a class="admin-secondary" href="admin.html">행사 설정</a>
+      ${actionButton("refresh", "새로고침")}
+      ${["scheduled", "open"].includes(view.event.status) ? actionButton("close", "평가 마감") : ""}
     </div>
   </section>
   ${resultsPanel(view)}
